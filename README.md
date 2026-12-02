@@ -11,6 +11,10 @@ Quantitative analysis of casino games. The core is `casino_quant`, a tested Pyth
 | `casino_quant/blackjack.py` | round engine: dealer peek, splits, doubles, settlement |
 | `casino_quant/strategy.py` | basic strategy chart with H17 and no-DAS variants |
 | `casino_quant/roulette.py` | European roulette bets with exact EV and variance as fractions |
+| `casino_quant/progressions.py` | Flat, Martingale, D'Alembert and Fibonacci staking rules, vectorised |
+| `casino_quant/sessions.py` | blackjack round generator and session simulator with ruin, profit target, round limit and ratio estimators |
+| `experiments/betting_progressions.py` | Monte Carlo study of betting progressions, writes `results/` |
+| `docs/betting_progressions.md` | proof via optional stopping, assumptions and results |
 | `tests/` | pytest suite for the engine |
 | `blackjack_web/` | Django demo app and its tests |
 
@@ -24,6 +28,21 @@ Every European roulette bet has expected value -1/37 per unit. Variance differs 
 
 A Monte Carlo run of 5,000,000 rounds of basic strategy under the default rules (seed 2026) gives a mean net result of -0.00444 units per round with standard deviation 1.155 and a 95% confidence interval of [-0.00545, -0.00342]. This is in line with published house edges for these rules, which are around 0.4% to 0.5%.
 
+## Betting progressions
+
+A Monte Carlo study of 40,000 blackjack sessions per strategy (bankroll 100 units, stop at +10 units or after 300 rounds, 12 million rounds, the same cards for every strategy). Full write-up with the optional stopping proof: [docs/betting_progressions.md](docs/betting_progressions.md).
+
+| Strategy | Session win rate | Ruin rate | Return per unit staked (95% CI) |
+| --- | --- | --- | --- |
+| Flat | 0.630 | 0.000 | -0.00383 [-0.00466, -0.00299] |
+| Martingale | 0.892 | 0.108 | -0.00289 [-0.00775, 0.00197] |
+| D'Alembert | 0.892 | 0.108 | -0.00375 [-0.00653, -0.00098] |
+| Fibonacci | 0.901 | 0.098 | -0.00116 [-0.00439, 0.00206] |
+
+Progressions raise the share of winning sessions from 63% to about 90%, but about one session in ten loses the whole bankroll, and every interval for the return per unit staked contains the single-bet edge of -0.00386.
+
+![Betting progressions](results/betting_progressions.png)
+
 ## Usage
 
 ```
@@ -31,6 +50,7 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 pytest
+python experiments/betting_progressions.py
 cd blackjack_web
 python manage.py migrate
 python manage.py runserver
