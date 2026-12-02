@@ -77,17 +77,19 @@ Take Martingale with $W_0 = 100$, $m = 1$, $G = 10$. A cycle is a run of losses 
 
 $$2^j - (1 + 2 + \dots + 2^{j-1}) = 2^j - (2^j - 1) = 1$$
 
-unit. After $j$ losses the bettor has lost $2^j - 1$ units, so the next full bet $2^j$ is affordable while $2^j \le 100 - (2^j - 1)$, that is $2^{j+1} \le 101$, that is $j \le 5$. After 6 losses the loss is $63$, wealth is $37$, the 7th bet is capped at $37$, and losing it ends at $0$. So a cycle fails exactly when 7 decisive rounds in a row are lost.
+unit. After $j$ losses the bettor has lost $2^j - 1$ units, so the next full bet $2^j$ is affordable while $2^j \le 100 - (2^j - 1)$, that is $2^{j+1} \le 101$, that is $j \le 5$. After 6 losses the loss is $63$, wealth is $37$, the 7th bet is capped at $37$, and losing it ends at $0$. So a cycle ends in ruin exactly when 7 decisive rounds in a row are lost. In general the number of losses that ruins a cycle is $\lfloor \log_2(W_0 + 1) \rfloor + 1 = \lfloor \log_2 101 \rfloor + 1 = 6 + 1 = 7$, and the same holds for every cycle of the session, because wealth at the start of a cycle stays in $[100, 109]$ and $\lfloor \log_2 w \rfloor = 6$ for $w \in [101, 110]$.
 
-From 1,000,000 simulated rounds with a continuous shuffler, a round is won with frequency $0.43300$, lost with $0.47941$ and pushed with $0.08760$. Conditional on a decisive round, the probability of a loss is
+From 1,000,000 simulated rounds with a continuous shuffler (seed 11, reproduced by `python experiments/house_edge.py --mode frequencies`, output in [`results/round_frequencies.json`](../results/round_frequencies.json)), a round is won with frequency $0.43300$, lost with $0.47941$ and pushed with $0.08760$. Conditional on a decisive round, the probability of a loss is
 
 $$q = \frac{0.47941}{0.47941 + 0.43300} = 0.52543 .$$
+
+The mean net result of the same run is $-0.00535$ with standard error $1.155 / \sqrt{10^6} = 0.00116$. It differs from the estimate $\hat\mu = -0.00386$ of Section 4, which uses twelve times as many rounds, by $0.00149 / 0.00116 \approx 1.3$ standard errors, so the two are consistent.
 
 A cycle fails with probability $q^7 = 0.52543^7 = 0.01106$. Reaching $G = 10$ needs about 10 successful cycles, so
 
 $$\mathbb P(\text{session win}) \approx (1 - q^7)^{10} = 0.98894^{10} \approx 0.8948 ,$$
 
-against a measured $0.8923$ in the simulation below. This is an approximation, because blackjack wins pay $1.5$ or $2$ units on naturals and doubles and losses on doubles cost $2$ units, but it explains the size of the effect. Flat betting ends ahead in only $63\%$ of sessions: with $\mu<0$ and a per-round standard deviation of about $1.155$, a flat bettor has no mechanism that turns most sessions into small wins. The rare failed cycle costs the whole bankroll of 100 units against a typical gain of 10, which is how a higher win rate and an unchanged negative edge fit together.
+against a measured $0.8923$ in the simulation below. This is an approximation, because blackjack wins pay $1.5$ or $2$ units on naturals and doubles and losses on doubles cost $2$ units, and because it counts a cycle whose capped 7th bet wins as a success. In that case wealth is $37 + 37 = 74$, the progression restarts, and the cycle has lost $26$ units instead of gaining one. This happens with probability $q^6(1 - q) = 0.02104 \times 0.47457 = 0.00999$ per cycle, about as often as ruin itself. The approximation still explains the size of the effect. Flat betting ends ahead in only $63\%$ of sessions: with $\mu<0$ and a per-round standard deviation of about $1.155$, a flat bettor has no mechanism that turns most sessions into small wins. The rare failed cycle costs the whole bankroll of 100 units against a typical gain of 10, which is how a higher win rate and an unchanged negative edge fit together.
 
 ## 4. Simulation
 
@@ -122,7 +124,7 @@ Reading the table against the three claims:
 2. Ruin rate rises from $0$ to about $0.10$ to $0.11$: roughly one session in ten loses the whole bankroll, against a typical win of 10 units.
 3. Every confidence interval for the return per unit staked contains $\hat\mu = -0.00386$, as Section 2 predicts. The intervals for the progressions are wider than for flat betting because a few very large stakes dominate the ratio, which is itself a symptom of the risk they take.
 
-Mean profit per session is smaller in absolute value for the progressions only because they stake less in total before stopping: $-0.00386 	imes 73.6 = -0.284$ for Martingale against $-0.00386 	imes 181.9 = -0.702$ for flat, both consistent with the measured means $-0.213$ (standard error $0.183$) and $-0.696$ (standard error $0.079$).
+Mean profit per session is smaller in absolute value for the progressions only because they stake less in total before stopping: $-0.00386 \times 73.6 = -0.284$ for Martingale against $-0.00386 \times 181.9 = -0.702$ for flat, both consistent with the measured means $-0.213$ (standard error $0.183$) and $-0.696$ (standard error $0.079$).
 
 Six-deck shoe with 75% penetration (assumption A1 no longer holds exactly, because stakes depend on past cards and past cards change the composition of the shoe): [`results/betting_progressions_shoe.md`](../results/betting_progressions_shoe.md). The conclusions are unchanged: win rates $0.626$ to $0.900$, ruin rates $0$ to $0.107$, and every return per unit staked interval contains the single-bet edge $-0.00411$. The dependence between a progression and the shoe composition is too weak to detect at this sample size.
 

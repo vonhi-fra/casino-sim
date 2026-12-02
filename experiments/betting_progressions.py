@@ -19,8 +19,8 @@ from casino_quant.sessions import blackjack_outcomes, simulate_sessions
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sessions", type=int, default=10_000)
-    parser.add_argument("--rounds", type=int, default=500)
+    parser.add_argument("--sessions", type=int, default=40_000)
+    parser.add_argument("--rounds", type=int, default=300)
     parser.add_argument("--bankroll", type=float, default=100.0)
     parser.add_argument("--target", type=float, default=10.0)
     parser.add_argument("--seed", type=int, default=2025)
