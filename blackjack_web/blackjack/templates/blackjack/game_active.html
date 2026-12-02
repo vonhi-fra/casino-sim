@@ -227,10 +227,6 @@
         {% endif %}
 
         <!-- Action Buttons -->
-        <div style="font-size: 12px; color: #ccc; margin: 10px 0;">
-            DEBUG: Status={{ game_state.status }}, Can Split={{ game_state.can_split }}, Split Mode={{ game_state.split_mode }}
-        </div>
-        
         {% if game_state.status == 'playing' or game_state.status == 'split_done' or game_state.status == 'next_hand' or game_state.status == 'hand_bust_next' %}
             <div class="actions">
                 {% if game_state.split_mode %}
