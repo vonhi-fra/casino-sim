@@ -26,7 +26,9 @@ Quantitative analysis of casino games. The core is `casino_quant`, a tested Pyth
 
 Every European roulette bet has expected value -1/37 per unit. Variance differs by bet: 1368/1369 for red or black, 2700/1369 for a dozen, 46656/1369 for a single number.
 
-A Monte Carlo run of 5,000,000 rounds of basic strategy under the default rules (seed 2026) gives a mean net result of -0.00444 units per round with standard deviation 1.155 and a 95% confidence interval of [-0.00545, -0.00342]. This is in line with published house edges for these rules, which are around 0.4% to 0.5%.
+A Monte Carlo run of 5,000,000 rounds of basic strategy under the default rules (seed 2026) gives a mean net result of -0.00444 units per round with standard deviation 1.155 and a 95% confidence interval of [-0.00544, -0.00343]. Rounds dealt from the same shoe are dependent, so the interval does not treat rounds as independent. It treats the 115,988 shoes as independent blocks, estimates the edge as total net result over total rounds, and takes the standard error of this ratio from the delta method. That gives 0.000513, against 0.000516 if rounds were wrongly treated as independent. This is in line with published house edges for these rules, which are around 0.4% to 0.5%. Reproduce with `python experiments/house_edge.py --mode shoe`, which writes `results/house_edge_shoe.json` (about two minutes).
+
+The repository reports four estimates of the same edge, which differ in the shuffling method and the sample size: -0.00444 (six-deck shoe, 5 million rounds, above), -0.00411 (six-deck shoe, 12 million rounds, betting progression study), -0.00386 (continuous shuffle, 12 million rounds, betting progression study) and -0.00535 (continuous shuffle, 1 million rounds, `results/round_frequencies.json`, standard error 0.00116). They agree within sampling error.
 
 ## Betting progressions
 
@@ -51,6 +53,8 @@ python -m venv .venv
 pip install -r requirements.txt
 pytest
 python experiments/betting_progressions.py
+python experiments/house_edge.py --mode shoe
+python experiments/house_edge.py --mode frequencies
 cd blackjack_web
 python manage.py migrate
 python manage.py runserver
