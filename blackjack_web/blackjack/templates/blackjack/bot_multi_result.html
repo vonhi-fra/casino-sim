@@ -253,6 +253,11 @@
                 </div>
                 <div class="summary-label">Net Result</div>
             </div>
+
+            <div class="summary-card neutral">
+                <div class="summary-value value-neutral">{{ session_stats.ev_per_unit|floatformat:4 }}</div>
+                <div class="summary-label">Mean net per unit bet, 95% CI [{{ session_stats.ci_low|floatformat:4 }}, {{ session_stats.ci_high|floatformat:4 }}]</div>
+            </div>
         </div>
         
         <!-- Quick Analysis -->
@@ -298,4 +303,18 @@
                         {% if game.moves %}
                         <div class="moves-summary">
                             <strong>Bot moves:</strong> {{ game.moves|join:", "|upper }}
-                        </div>
+                        </div>                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div style="margin-top: 20px;">
+            <a href="{% url 'bot_play' player.id %}" class="btn">Run again</a>
+            <a href="{% url 'bot_statistics' player.id %}" class="btn">Statistics</a>
+            <a href="{% url 'home' %}" class="btn">Home</a>
+        </div>
+    </div>
+</body>
+</html>

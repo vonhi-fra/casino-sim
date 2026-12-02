@@ -1,2 +1,4 @@
-numpy==2.3.2
+numpy>=1.26
 Django>=5.2.5
+pytest>=8
+-e .

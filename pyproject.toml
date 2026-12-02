@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "casino-quant"
+version = "0.1.0"
+description = "Quantitative analysis of casino games: exact expected values, Monte Carlo estimation, bankroll and risk of ruin"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+web = ["Django>=5.2"]
+
+[tool.setuptools]
+packages = ["casino_quant"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

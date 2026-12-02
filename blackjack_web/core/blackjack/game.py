@@ -1,303 +1,142 @@
-from .card import Card
-from .hand import Hand
-import random
+from __future__ import annotations
 
-class WebBlackjackGame:    
-    def __init__(self):
-        self.deck = []
-        self.player_hands = [] 
-        self.dealer_hand = None
-        self.current_hand = 0  
-        self.split_mode = False
-        
-    def create_deck(self, num_decks=20):
-        faces = ["A", "J", "Q", "K"]
-        colors = ["♠", "♥", "♦", "♣"]
-        symbols = faces + [str(i) for i in range(2, 11)]
-        
-        self.deck = []
-        
+from casino_quant.blackjack import Action, BlackjackRound, Outcome
+from casino_quant.cards import Shoe, card_label
+from casino_quant.rules import Rules
 
-        for _ in range(num_decks):
-            for color in colors:
-                for symbol in symbols:
-                    self.deck.append(Card(symbol, color))
-        
-        random.shuffle(self.deck)
-    
-    def start_game(self, bet_amount):
-        self.create_deck(num_decks=1)
-        
-        player_cards = [self.deck.pop(), self.deck.pop()]
-        dealer_cards = [self.deck.pop(), self.deck.pop()]
-        
-        self.player_hands = [Hand(player_cards, bet_amount)]
-        self.dealer_hand = Hand(dealer_cards, 0)
-        self.current_hand = 0
-        self.split_mode = False
-        
-        player_total = self.player_hands[0].count_hand()
-        
-        if player_total == 21:
-            return {
-                'status': 'blackjack',
-                'player_total': player_total,
-                'player_cards': self.player_hands[0].get_cards_display(),
-                'dealer_visible': str(self.dealer_hand.get_cards()[0]),
-                'split_mode': False,
-                'current_hand': 0,
-                'total_hands': 1,
-                'game_over': True
-            }
-        
-        return {
-            'status': 'playing',
-            'player_total': player_total,
-            'player_cards': self.player_hands[0].get_cards_display(),
-            'dealer_visible': str(self.dealer_hand.get_cards()[0]),
-            'can_double': True,
-            'can_split': self.player_hands[0].can_split(),
-            'split_mode': False,
-            'current_hand': 0,
-            'total_hands': 1,
-            'game_over': False
-        }
-    
-    def hit(self):
-        if not self.player_hands or not self.deck or self.current_hand >= len(self.player_hands):
+RESULT_NAMES = {
+    Outcome.WIN: "win",
+    Outcome.LOSE: "lose",
+    Outcome.PUSH: "draw",
+    Outcome.BLACKJACK: "blackjack",
+}
+
+DEFAULT_RULES = Rules()
+
+
+class WebBlackjackGame:
+    def __init__(self, rules: Rules = DEFAULT_RULES) -> None:
+        self.rules = rules
+        self.shoe: Shoe | None = None
+        self.round: BlackjackRound | None = None
+
+    def start_game(self, bet_amount: float) -> dict:
+        self.shoe = Shoe(num_decks=self.rules.num_decks, penetration=self.rules.penetration)
+        self.round = BlackjackRound(self.shoe, self.rules, float(bet_amount))
+        return self.state()
+
+    def can(self, action: str) -> bool:
+        return self.round is not None and Action(action) in self.round.legal_actions()
+
+    def extra_stake(self, action: str) -> float:
+        if self.round is None or action not in (Action.DOUBLE.value, Action.SPLIT.value):
+            return 0.0
+        return self.round.current_hand.bet
+
+    def committed(self) -> float:
+        return self.round.committed() if self.round is not None else 0.0
+
+    def apply(self, action: str) -> dict | None:
+        if not self.can(action):
             return None
-        
-        current_hand = self.player_hands[self.current_hand]
-        new_card = self.deck.pop()
-        current_hand.add_card(new_card)
-        player_total = current_hand.count_hand()
-        
-        if player_total > 21:
-            if self.split_mode and self.current_hand < len(self.player_hands) - 1:
-                self.current_hand += 1
-                next_hand = self.player_hands[self.current_hand]
-                return {
-                    'status': 'hand_bust_next',
-                    'bust_hand': self.current_hand - 1,
-                    'bust_total': player_total,
-                    'current_hand': self.current_hand,
-                    'player_total': next_hand.count_hand(),
-                    'player_cards': next_hand.get_cards_display(),
-                    'all_hands': self._get_all_hands_display(),
-                    'new_card': str(new_card),
-                    'split_mode': True,
-                    'total_hands': len(self.player_hands),
-                    'can_double': len(next_hand.get_cards()) == 2,
-                    'can_split': next_hand.can_split(),
-                    'dealer_visible': str(self.dealer_hand.get_cards()[0]),
-                    'game_over': False
-                }
-            else:
-                return {
-                    'status': 'bust',
-                    'player_total': player_total,
-                    'player_cards': current_hand.get_cards_display(),
-                    'all_hands': self._get_all_hands_display(),
-                    'new_card': str(new_card),
-                    'split_mode': self.split_mode,
-                    'current_hand': self.current_hand,
-                    'total_hands': len(self.player_hands),
-                    'dealer_visible': str(self.dealer_hand.get_cards()[0]),
-                    'game_over': True
-                }
-        
-        return {
-            'status': 'playing',
-            'player_total': player_total,
-            'player_cards': current_hand.get_cards_display(),
-            'all_hands': self._get_all_hands_display(),
-            'new_card': str(new_card),
-            'can_double': len(current_hand.get_cards()) == 2 and not self.split_mode, 
-            'can_split': False,  
-            'split_mode': self.split_mode,
-            'current_hand': self.current_hand,
-            'total_hands': len(self.player_hands),
-            'dealer_visible': str(self.dealer_hand.get_cards()[0]),
-            'game_over': False
-        }
-    
-    def stand(self):
-        if not self.dealer_hand or not self.deck:
-            return None
-        
-        if self.split_mode and self.current_hand < len(self.player_hands) - 1:
-            self.current_hand += 1
-            return {
-                'status': 'next_hand',
-                'current_hand': self.current_hand,
-                'player_total': self.player_hands[self.current_hand].count_hand(),
-                'player_cards': self.player_hands[self.current_hand].get_cards_display(),
-                'all_hands': self._get_all_hands_display(),
-                'split_mode': True,
-                'total_hands': len(self.player_hands),
-                'can_double': len(self.player_hands[self.current_hand].get_cards()) == 2,
-                'can_split': self.player_hands[self.current_hand].can_split(),
-                'game_over': False
-            }
-        
-        dealer_new_cards = []
-        while self.dealer_hand.count_hand() < 17:
-            new_card = self.deck.pop()
-            self.dealer_hand.add_card(new_card)
-            dealer_new_cards.append(str(new_card))
-        
-        dealer_total = self.dealer_hand.count_hand()
-        
-        results = []
-        total_payout = 0
-        
-        for i, hand in enumerate(self.player_hands):
-            player_total = hand.count_hand()
-            
-            if player_total > 21:
-                hand_result = 'lose' 
-            elif dealer_total > 21:
-                hand_result = 'win'   
-            elif dealer_total > player_total:
-                hand_result = 'lose'  
-            elif dealer_total < player_total:
-                hand_result = 'win'   
-            else:
-                hand_result = 'draw'  
-            
-            results.append({
-                'hand_index': i,
-                'player_total': player_total,
-                'result': hand_result,
-                'cards': hand.get_cards_display(),
-                'bet': hand.get_bet()
-            })
-            
-            if hand_result == 'win':
-                total_payout += hand.get_bet() * 2
-            elif hand_result == 'draw':
-                total_payout += hand.get_bet()
-        
-        return {
-            'status': 'finished',
-            'dealer_total': dealer_total,
-            'dealer_cards': self.dealer_hand.get_cards_display(),
-            'dealer_new_cards': dealer_new_cards,
-            'all_hands': self._get_all_hands_display(),
-            'hand_results': results,
-            'total_payout': total_payout,
-            'split_mode': self.split_mode,
-            'total_hands': len(self.player_hands),
-            'game_over': True
-        }
-    
-    def double_down(self):
-        if not self.player_hands or len(self.player_hands[self.current_hand].get_cards()) != 2:
-            return None
-        
-        self.player_hands[self.current_hand].double()
-        
-        new_card = self.deck.pop()
-        self.player_hands[self.current_hand].add_card(new_card)
-        player_total = self.player_hands[self.current_hand].count_hand()
-        
-        if player_total > 21:
-            return {
-                'status': 'bust_double',
-                'player_total': player_total,
-                'player_cards': self.player_hands[self.current_hand].get_cards_display(),
-                'new_card': str(new_card),
-                'doubled_bet': self.player_hands[self.current_hand].get_bet(),
-                'game_over': True
-            }
-        
-        result = self.stand()
-        if result:
-            result['doubled_bet'] = self.player_hands[self.current_hand].get_bet()
-        return result
-    
-    def split(self):
-        if not self.player_hands or self.current_hand >= len(self.player_hands):
-            return None
-            
-        current_hand = self.player_hands[self.current_hand]
-        
-        if not current_hand.can_split():
-            return None
-        
-        hand1, hand2 = current_hand.split()
-        
-        hand1.add_card(self.deck.pop())
-        hand2.add_card(self.deck.pop())
-        
-        self.player_hands[self.current_hand] = hand1
-        self.player_hands.insert(self.current_hand + 1, hand2)
-        
-        self.split_mode = True
-        
-        return {
-            'status': 'split_done',
-            'current_hand': self.current_hand,
-            'player_total': hand1.count_hand(),
-            'player_cards': hand1.get_cards_display(),
-            'all_hands': self._get_all_hands_display(),
-            'split_mode': True,
-            'total_hands': len(self.player_hands),
-            'can_double': len(hand1.get_cards()) == 2,
-            'can_split': hand1.can_split(), 
-            'game_over': False
-        }
-    
-    def _get_all_hands_display(self):
+        previous_index = self.round.current
+        previous_count = len(self.round.hands)
+        drawn_before = self.shoe.position
+        self.round.act(Action(action))
+        new_card = None
+        if self.shoe.position > drawn_before and action in (Action.HIT.value, Action.DOUBLE.value):
+            new_card = card_label(int(self.shoe.cards[drawn_before]))
+        if action == Action.SPLIT.value and len(self.round.hands) > previous_count:
+            status = "split_done"
+        elif self.round.current != previous_index:
+            status = "next_hand"
+        else:
+            status = "playing"
+        return self.state(status=status, new_card=new_card)
+
+    def hit(self) -> dict | None:
+        return self.apply(Action.HIT.value)
+
+    def stand(self) -> dict | None:
+        return self.apply(Action.STAND.value)
+
+    def double_down(self) -> dict | None:
+        return self.apply(Action.DOUBLE.value)
+
+    def split(self) -> dict | None:
+        return self.apply(Action.SPLIT.value)
+
+    def _hands_display(self) -> list[dict]:
+        game = self.round
         return [
             {
-                'index': i,
-                'cards': hand.get_cards_display(),
-                'total': hand.count_hand(),
-                'bet': hand.get_bet(),
-                'is_current': i == self.current_hand,
-                'is_bust': hand.count_hand() > 21
+                "index": i,
+                "cards": hand.labels(),
+                "total": hand.total,
+                "bet": hand.bet,
+                "is_current": i == game.current and not game.is_over,
+                "is_bust": hand.is_bust,
             }
-            for i, hand in enumerate(self.player_hands)
+            for i, hand in enumerate(game.hands)
         ]
-    
-    def to_dict(self):
-        return {
-            'deck': [{'symbol': card.get_symbol(), 'color': card.get_color()} for card in self.deck],
-            'player_hands': [
-                {
-                    'cards': [{'symbol': card.get_symbol(), 'color': card.get_color()} for card in hand.get_cards()],
-                    'bet': hand.get_bet()
-                }
-                for hand in self.player_hands
-            ],
-            'dealer_cards': [{'symbol': card.get_symbol(), 'color': card.get_color()} for card in self.dealer_hand.get_cards()] if self.dealer_hand else [],
-            'current_hand': self.current_hand,
-            'split_mode': self.split_mode
+
+    def state(self, status: str = "playing", new_card: str | None = None) -> dict:
+        game = self.round
+        hand = game.current_hand
+        base = {
+            "player_total": hand.total,
+            "player_cards": hand.labels(),
+            "dealer_visible": card_label(game.dealer[0]),
+            "all_hands": self._hands_display(),
+            "split_mode": len(game.hands) > 1,
+            "current_hand": game.current,
+            "total_hands": len(game.hands),
+            "new_card": new_card,
         }
-    
-    def from_dict(self, data):
-        print(f"DEBUG from_dict: data keys = {data.keys()}")
-        print(f"DEBUG from_dict: player_hands data = {data.get('player_hands', [])}")
-        
-        self.deck = [Card(card_data['symbol'], card_data['color']) for card_data in data['deck']]
-        
-        self.player_hands = []
-        for i, hand_data in enumerate(data['player_hands']):
-            print(f"DEBUG: Creating hand {i}: cards={len(hand_data['cards'])}, bet={hand_data['bet']}")
-            cards = [Card(card_data['symbol'], card_data['color']) for card_data in hand_data['cards']]
-            hand = Hand(cards, hand_data['bet'])
-            self.player_hands.append(hand)
-            print(f"DEBUG: Hand {i} created successfully with {len(hand.get_cards())} cards")
-        
-        if data['dealer_cards']:
-            dealer_cards = [Card(card_data['symbol'], card_data['color']) for card_data in data['dealer_cards']]
-            self.dealer_hand = Hand(dealer_cards, 0)
-        
-        self.current_hand = data.get('current_hand', 0)
-        self.split_mode = data.get('split_mode', False)
-        
-        if self.current_hand >= len(self.player_hands):
-            self.current_hand = 0
-            
-        print(f"DEBUG from_dict: Restored {len(self.player_hands)} hands, current_hand={self.current_hand}")
+        if not game.is_over:
+            legal = game.legal_actions()
+            base.update(
+                {
+                    "status": status,
+                    "can_double": Action.DOUBLE in legal,
+                    "can_split": Action.SPLIT in legal,
+                    "game_over": False,
+                }
+            )
+            return base
+        result = game.result
+        hand_results = [
+            {
+                "hand_index": i,
+                "player_total": h.total,
+                "result": RESULT_NAMES[h.outcome],
+                "cards": h.labels,
+                "bet": h.bet,
+                "payout": h.bet + h.net,
+            }
+            for i, h in enumerate(result.hands)
+        ]
+        main = RESULT_NAMES[result.outcome]
+        base.update(
+            {
+                "status": "blackjack" if main == "blackjack" else "finished",
+                "result": main,
+                "dealer_cards": [card_label(c) for c in result.dealer_cards],
+                "dealer_total": result.dealer_total,
+                "hand_results": hand_results,
+                "total_bet": result.total_bet,
+                "total_payout": result.total_bet + result.net,
+                "net": result.net,
+                "can_double": False,
+                "can_split": False,
+                "game_over": True,
+            }
+        )
+        return base
+
+    def to_dict(self) -> dict:
+        return {"shoe": self.shoe.to_state(), "round": self.round.to_state()}
+
+    def from_dict(self, data: dict) -> None:
+        self.shoe = Shoe.from_state(data["shoe"])
+        self.round = BlackjackRound.from_state(data["round"], self.shoe, self.rules)

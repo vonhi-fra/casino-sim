@@ -1,9 +1,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import JsonResponse
-from .models import Player, Game
+from .models import Player, Game, RouletteGameModel, RouletteBet
 from core.blackjack.game import WebBlackjackGame
-from decimal import Decimal
-import json
+from decimal import Decimal, InvalidOperation
 from core.roulette.game import RouletteGame
 
 def home(request):
@@ -43,169 +41,107 @@ def play_game(request, player_id):
     
     return render(request, 'blackjack/play_game.html', {'player': player})
 
+def _render_active(request, player, game_state, bet_amount, error=None):
+    return render(request, 'blackjack/game_active.html', {
+        'player': player,
+        'game_state': game_state,
+        'bet_amount': bet_amount,
+        'error': error,
+    })
+
+
 def _start_new_game(request, player):
-    bet_amount = Decimal(request.POST['bet_amount'])
-    
-    if bet_amount > player.balance:
+    try:
+        bet_amount = Decimal(request.POST['bet_amount'])
+    except (InvalidOperation, KeyError):
+        return render(request, 'blackjack/play_game.html', {'player': player, 'error': 'Invalid bet amount!'})
+
+    if bet_amount <= 0 or bet_amount > player.balance:
         return render(request, 'blackjack/play_game.html', {
             'player': player,
-            'error': 'Insufficient balance!'
+            'error': 'Insufficient balance!' if bet_amount > 0 else 'Invalid bet amount!'
         })
-    
+
     game = WebBlackjackGame()
     game_state = game.start_game(float(bet_amount))
-    
+
+    if game_state['game_over']:
+        return _finish_game(request, player, game_state)
+
     request.session['active_game'] = {
         'game_state': game_state,
         'bet_amount': float(bet_amount),
         'game_data': game.to_dict()
     }
-    
-    if game_state['status'] == 'blackjack':
-        return _finish_game(request, player, game_state, bet_amount, 'blackjack', game)
-    
-    return render(request, 'blackjack/game_active.html', {
-        'player': player,
-        'game_state': game_state,
-        'bet_amount': bet_amount
-    })
+    return _render_active(request, player, game_state, bet_amount)
+
 
 def _handle_player_action(request, player):
     if 'active_game' not in request.session:
         return redirect('play_game', player_id=player.id)
-    
-    action = request.POST.get('action', 'NONE')
+
+    action = request.POST.get('action', '')
     game_session = request.session['active_game']
     original_bet = Decimal(str(game_session['bet_amount']))
-    
+
     game = WebBlackjackGame()
     game.from_dict(game_session['game_data'])
-    
-    result = None
-    if action == 'hit':
-        result = game.hit()
-    elif action == 'stand':
-        result = game.stand()
-    elif action == 'double':
-        result = game.double_down()
-    elif action == 'split':
-        result = game.split()
-    
-    if result is None:
-        return redirect('play_game', player_id=player.id)
-    
+
+    if action not in ('hit', 'stand', 'double', 'split') or not game.can(action):
+        return _render_active(request, player, game_session['game_state'], original_bet, 'That move is not allowed now.')
+
+    required = Decimal(str(game.committed() + game.extra_stake(action)))
+    if required > player.balance:
+        return _render_active(request, player, game_session['game_state'], original_bet, 'Insufficient balance for this move!')
+
+    result = game.apply(action)
+
+    if result['game_over']:
+        return _finish_game(request, player, result)
+
     request.session['active_game'] = {
         'game_state': result,
         'bet_amount': float(original_bet),
         'game_data': game.to_dict()
     }
     request.session.modified = True
-    
-    if result.get('game_over'):
-        return _finish_split_game(request, player, result, original_bet, game)
-    
-    return render(request, 'blackjack/game_active.html', {
-        'player': player,
-        'game_state': result,
-        'bet_amount': original_bet
-    })
+    return _render_active(request, player, result, original_bet)
 
 
-def _finish_split_game(request, player, game_state, original_bet_amount, game_instance):
-    original_bet = Decimal(str(original_bet_amount))
-    total_payout = Decimal('0')
-    
-    if 'hand_results' in game_state:
-        hand_results = game_state['hand_results']
-        total_bet = sum(Decimal(str(hand['bet'])) for hand in hand_results)
-        
-        for hand in hand_results:
-            if hand['result'] == 'win':
-                total_payout += Decimal(str(hand['bet'])) * 2
-            elif hand['result'] == 'draw':
-                total_payout += Decimal(str(hand['bet']))
-        
-        if total_payout > total_bet:
-            main_result = 'win'
-        elif total_payout == total_bet:
-            main_result = 'draw'
-        else:
-            main_result = 'lose'
-            
-        display_bet = total_bet
-    else:
-        game_result = game_state.get('result', 'lose')
-        
-        if 'doubled_bet' in game_state:
-            bet_for_calculation = Decimal(str(game_state['doubled_bet']))
-        else:
-            bet_for_calculation = original_bet
-            
-        if game_result == 'win':
-            total_payout = bet_for_calculation * 2
-        elif game_result == 'draw':
-            total_payout = bet_for_calculation
-        
-        main_result = game_result
-        display_bet = bet_for_calculation
-    
-    balance_change = total_payout - display_bet
-    player.balance += balance_change
+def _finish_game(request, player, game_state):
+    total_bet = Decimal(str(game_state['total_bet']))
+    total_payout = Decimal(str(game_state['total_payout']))
+    hand_results = game_state['hand_results']
+
+    player.balance += total_payout - total_bet
     player.save()
-    
+
+    if len(hand_results) == 1:
+        player_cards = hand_results[0]['cards']
+    else:
+        player_cards = [hand['cards'] for hand in hand_results]
+
     Game.objects.create(
         player=player,
-        bet_amount=display_bet,
-        player_cards=game_state.get('all_hands', [{}])[0].get('cards', []) if game_state.get('all_hands') else game_state.get('player_cards', []),
-        dealer_cards=game_state.get('dealer_cards', []),
-        result=main_result,
+        bet_amount=total_bet,
+        player_cards=player_cards,
+        dealer_cards=game_state['dealer_cards'],
+        result=game_state['result'],
         payout=total_payout
     )
-    
-    if 'active_game' in request.session:
-        del request.session['active_game']
-    
+
+    request.session.pop('active_game', None)
+
     return render(request, 'blackjack/game_result.html', {
         'player': player,
         'game_state': game_state,
-        'result': main_result,
+        'result': game_state['result'],
         'payout': total_payout,
-        'bet_amount': display_bet,
-        'split_results': game_state.get('hand_results', [])
+        'bet_amount': total_bet,
+        'split_results': hand_results if len(hand_results) > 1 else []
     })
 
-def _finish_game(request, player, game_state, bet_amount, game_result, game_instance):
-    payout = Decimal('0')
-    if game_result == 'win':
-        payout = bet_amount * 2
-    elif game_result == 'blackjack':
-        payout = bet_amount + (bet_amount * Decimal('1.5'))
-    elif game_result == 'draw':
-        payout = bet_amount
-    
-    balance_change = payout - bet_amount
-    player.balance += balance_change
-    player.save()
-    
-    Game.objects.create(
-        player=player,
-        bet_amount=bet_amount,
-        player_cards=game_state.get('player_cards', []),
-        dealer_cards=game_state.get('dealer_cards', [game_state.get('dealer_visible', '')]),
-        result=game_result,
-        payout=payout
-    )
-    
-    if 'active_game' in request.session:
-        del request.session['active_game']
-    
-    return render(request, 'blackjack/game_result.html', {
-        'player': player,
-        'game_state': game_state,
-        'result': game_result,
-        'payout': payout,
-        'bet_amount': bet_amount
-    })
+
 def play_roulette(request, player_id):
     player = get_object_or_404(Player, id=player_id)
     roulette = RouletteGame()
@@ -343,8 +279,6 @@ def _spin_roulette(request, player, roulette):
     
     player.balance += game_result['total_payout']
     player.save()
-    
-    from .models import RouletteGameModel, RouletteBet
     
     roulette_game = RouletteGameModel.objects.create(
         player=player,
